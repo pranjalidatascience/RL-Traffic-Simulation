@@ -1,100 +1,185 @@
+
 import argparse
 import glob
 from itertools import cycle
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
-
-
-sns.set(
-    style="darkgrid",
-    rc={
-        "figure.figsize": (7.2, 4.45),
-        "text.usetex": False,
-        "xtick.labelsize": 16,
-        "ytick.labelsize": 16,
-        "font.size": 15,
-        "figure.autolayout": True,
-        "axes.titlesize": 16,
-        "axes.labelsize": 17,
-        "lines.linewidth": 2,
-        "lines.markersize": 6,
-        "legend.fontsize": 15,
-    },
-)
-colors = sns.color_palette("colorblind", 4)
-# colors = sns.color_palette("Set1", 2)
-# colors = ['#FF4500','#e31a1c','#329932', 'b', 'b', '#6a3d9a','#fb9a99']
-dashes_styles = cycle(["-", "-.", "--", ":"])
-sns.set_palette(colors)
-colors = cycle(colors)
+import plotly.graph_objects as go
 
 
 def moving_average(interval, window_size):
-    if window_size == 1:
+    """Calculate moving average."""
+    if window_size <= 1:
         return interval
+
     window = np.ones(int(window_size)) / float(window_size)
-    return np.convolve(interval, window, "same")
+    return np.convolve(interval, window, mode="same")
 
 
-def plot_df(df, color, xaxis, yaxis, ma=1, label=""):
-    df[yaxis] = pd.to_numeric(df[yaxis], errors="coerce")  # convert NaN string to NaN value
 
-    mean = df.groupby(xaxis).mean()[yaxis]
-    std = df.groupby(xaxis).std()[yaxis]
+def plot_df(fig, df, xaxis, yaxis, color, label="", ma=1, dash="solid"):
+
+    df[yaxis] = pd.to_numeric(df[yaxis], errors="coerce")
+    df[xaxis] = pd.to_numeric(df[xaxis], errors="coerce")
+    df = df.dropna(subset=[xaxis, yaxis])
+
+    stats = df.groupby(xaxis)[yaxis].agg(
+        ["mean", "std"]
+    ).reset_index()
+
+    stats["std"] = stats["std"].fillna(0)
+
+    x = stats[xaxis].values
+    mean = stats["mean"].values
+    std = stats["std"].values
+
     if ma > 1:
         mean = moving_average(mean, ma)
         std = moving_average(std, ma)
 
-    x = df.groupby(xaxis)[xaxis].mean().keys().values
-    plt.plot(x, mean, label=label, color=color, linestyle=next(dashes_styles))
-    plt.fill_between(x, mean + std, mean - std, alpha=0.25, color=color, rasterized=True)
-
-    # plt.ylim([0,200])
-    # plt.xlim([40000, 70000])
+    fig.add_trace(
+        go.Scatter(
+            x=x,
+            y=mean,
+            mode="lines",
+            name=label,
+            line=dict(
+                color=color,
+                dash=dash,
+                width=2.5
+            ),
+            customdata=np.column_stack([std]),
+            hovertemplate=(
+                "Step: %{x}<br>"
+                "Mean: %{y:.2f}<br>"
+                "Std: %{customdata[0]:.2f}"
+                "<extra>" + label + "</extra>"
+            ),
+        )
+    )
 
 
 if __name__ == "__main__":
+
     prs = argparse.ArgumentParser(
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter, description="""Plot Traffic Signal Metrics"""
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        description="Interactive Traffic Signal Metrics"
     )
-    prs.add_argument("-f", nargs="+", required=True, help="Measures files\n")
-    prs.add_argument("-l", nargs="+", default=None, help="File's legends\n")
-    prs.add_argument("-t", type=str, default="", help="Plot title\n")
-    prs.add_argument("-yaxis", type=str, default="system_total_waiting_time", help="The column to plot.\n")
-    prs.add_argument("-xaxis", type=str, default="step", help="The x axis.\n")
-    prs.add_argument("-ma", type=int, default=1, help="Moving Average Window.\n")
-    prs.add_argument("-sep", type=str, default=",", help="Values separator on file.\n")
-    prs.add_argument("-xlabel", type=str, default="Time step (seconds)", help="X axis label.\n")
-    prs.add_argument("-ylabel", type=str, default="Total waiting time (s)", help="Y axis label.\n")
-    prs.add_argument("-output", type=str, default=None, help="PDF output filename.\n")
+
+    prs.add_argument("-f", nargs="+", required=True, help="Measure files")
+    prs.add_argument("-l", nargs="+", default=None, help="File legends")
+    prs.add_argument("-t", type=str, default="", help="Plot title")
+    prs.add_argument(
+        "-yaxis",
+        type=str,
+        default="system_total_waiting_time",
+        help="Column to plot"
+    )
+    prs.add_argument("-xaxis", type=str, default="step", help="X axis")
+    prs.add_argument("-ma", type=int, default=1, help="Moving average window")
+    prs.add_argument("-sep", type=str, default=",", help="CSV separator")
+    prs.add_argument(
+        "-xlabel",
+        type=str,
+        default="Time step (seconds)",
+        help="X axis label"
+    )
+    prs.add_argument(
+        "-ylabel",
+        type=str,
+        default="Total waiting time (s)",
+        help="Y axis label"
+    )
+    prs.add_argument(
+        "-output",
+        type=str,
+        default="traffic_metrics",
+        help="Output filename (without extension)"
+    )
 
     args = prs.parse_args()
-    labels = cycle(args.l) if args.l is not None else cycle([str(i) for i in range(len(args.f))])
 
-    plt.figure()
+    # Colors and line styles
+    colors = cycle([
+        "#0072B2",
+        "#D55E00",
+        "#009E73",
+        "#CC79A7",
+        "#E69F00",
+        "#56B4E9",
+    ])
 
-    # File reading and grouping
+    dashes = cycle([
+        "solid",
+        "dash",
+        "dot",
+        "dashdot",
+    ])
+
+    labels = (
+        cycle(args.l)
+        if args.l is not None
+        else cycle([str(i) for i in range(len(args.f))])
+    )
+
+    fig = go.Figure()
+
+    # Read and plot each experiment
     for file in args.f:
+
         main_df = pd.DataFrame()
-        for f in glob.glob(file + "*"):
+
+        for f in sorted(glob.glob(file + "*")):
             df = pd.read_csv(f, sep=args.sep)
-            if main_df.empty:
-                main_df = df
-            else:
-                main_df = pd.concat((main_df, df))
 
-        # Plot DataFrame
-        plot_df(main_df, xaxis=args.xaxis, yaxis=args.yaxis, label=next(labels), color=next(colors), ma=args.ma)
+            main_df = pd.concat(
+                [main_df, df],
+                ignore_index=True
+            )
 
-    plt.title(args.t)
-    plt.ylabel(args.ylabel)
-    plt.xlabel(args.xlabel)
-    plt.ylim(bottom=0)
+        if main_df.empty:
+            print(f"Warning: No files found for {file}")
+            continue
 
-    if args.output is not None:
-        plt.savefig(args.output + ".pdf", bbox_inches="tight")
+        plot_df(
+            fig=fig,
+            df=main_df,
+            xaxis=args.xaxis,
+            yaxis=args.yaxis,
+            label=next(labels),
+            color=next(colors),
+            ma=args.ma,
+            dash=next(dashes),
+        )
 
-    plt.show()
+    # Layout
+    fig.update_layout(
+        title=args.t,
+        xaxis_title=args.xlabel,
+        yaxis_title=args.ylabel,
+        template="plotly_white",
+        hovermode="x unified",
+        font=dict(size=15),
+        title_font_size=20,
+        legend=dict(
+            title="Experiments",
+            groupclick="togglegroup",
+        ),
+        margin=dict(l=80, r=40, t=80, b=70),
+    )
+
+    fig.update_yaxes(rangemode="tozero")
+    fig.update_xaxes(showspikes=True, spikemode="across")
+
+    # Save interactive HTML
+    if args.output:
+        fig.write_html(
+            args.output + ".html",
+            include_plotlyjs=True,
+            full_html=True
+        )
+
+        print(f"Interactive plot saved to {args.output}.html")
+
+    fig.show()
