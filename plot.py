@@ -112,9 +112,9 @@ if __name__ == "__main__":
 
     dashes = cycle([
         "solid",
-        "dash",
-        "dot",
-        "dashdot",
+        "solid",
+        "solid",
+        "solid"
     ])
 
     labels = (
