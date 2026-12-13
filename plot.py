@@ -175,11 +175,11 @@ if __name__ == "__main__":
     # Save interactive HTML
     if args.output:
         fig.write_html(
-            args.output + ".html",
+            "2x2Grid.html",
             include_plotlyjs=True,
             full_html=True
         )
 
-        print(f"Interactive plot saved to {args.output}.html")
+        print(f"Interactive plot saved to 2x2Grid.html")
 
     fig.show()
